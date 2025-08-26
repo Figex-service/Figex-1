@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FIGEX • Gestion des cartes (Pro)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root { color-scheme: light dark; }
+    html, body { height: 100%; }
+    body { font-family: 'Inter', system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    .glass { background: rgba(255,255,255,.7); backdrop-filter: blur(10px); }
+    .card { @apply bg-white/90 dark:bg-slate-800/70 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700; }
+    .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 font-semibold transition; }
+    .btn-primary { @apply bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95; }
+    .btn-secondary { @apply bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-100; }
+    .btn-danger { @apply bg-rose-600 text-white hover:bg-rose-700 active:scale-95; }
+    .input { @apply w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500; }
+    .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+    .kpi { @apply card p-4 flex items-center gap-4 hover:shadow-md transition; }
+  </style>
+</head>
+
+<body class="bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 text-slate-900 dark:text-slate-100">
+  <!-- Toast -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 hidden">
+    <div class="glass card px-4 py-3 text-sm font-semibold flex items-center gap-3">
+      <span id="toastMsg">Action effectuée.</span>
+      <button class="btn btn-secondary !px-2 !py-1 text-xs" onclick="hideToast()">Fermer</button>
+    </div>
+  </div>
+
+  <!-- Écran de connexion -->
+  <div id="login" class="min-h-screen grid place-items-center p-6">
+    <div class="card w-full max-w-md p-8">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="h-10 w-10 grid place-items-center rounded-xl bg-indigo-600 text-white font-bold">FG</div>
+        <h1 class="text-2xl font-bold">Connexion Admin</h1>
+      </div>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-sm mb-1">Nom d'utilisateur</label>
+          <input id="username" class="input" placeholder="admin" autocomplete="username" required />
+        </div>
+        <div>
+          <label class="block text-sm mb-1">Mot de passe</label>
+          <input id="password" type="password" class="input" placeholder="••••" autocomplete="current-password" required />
+        </div>
+        <button class="btn btn-primary w-full">Se connecter</button>
+        <p id="login-error" class="hidden text-rose-600 text-sm">Identifiants invalides</p>
+      </form>
+      <p class="text-xs text-slate-500 mt-4">Astuce : mot de passe initial <span class="font-semibold">admin</span></p>
+    </div>
+  </div>
+
+  <!-- Application -->
+  <div id="app" class="hidden h-screen">
+    <!-- Sidebar -->
+    <aside class="fixed inset-y-0 left-0 w-72 hidden lg:flex flex-col border-r border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 backdrop-blur">
+      <div class="px-5 py-4 flex items-center gap-3 border-b border-slate-100 dark:border-slate-800">
+        <div class="h-10 w-10 grid place-items-center rounded-xl bg-indigo-600 text-white font-bold">FG</div>
+        <div>
+          <div class="font-bold">FIGEX</div>
+          <div class="text-xs text-slate-500">Gestion des cartes</div>
+        </div>
+      </div>
+      <nav class="p-4 space-y-2">
+        <button data-tab="clients" class="nav btn btn-secondary w-full justify-start"><span>🧑‍💼</span> Clients</button>
+        <button data-tab="archives" class="nav btn btn-secondary w-full justify-start"><span>🗂️</span> Archives</button>
+        <button data-tab="stats" class="nav btn btn-secondary w-full justify-start"><span>📊</span> Statistiques</button>
+        <button data-tab="settings" class="nav btn btn-secondary w-full justify-start"><span>⚙️</span> Paramètres</button>
+      </nav>
+      <div class="mt-auto p-4">
+        <button id="logout" class="btn btn-danger w-full">Déconnexion</button>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <div class="lg:pl-72 h-full flex flex-col">
+      <!-- Header -->
+      <header class="sticky top-0 z-10 bg-white/70 dark:bg-slate-900/60 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div class="flex items-center gap-2 lg:hidden">
+            <div class="h-9 w-9 grid place-items-center rounded-lg bg-indigo-600 text-white font-bold">FG</div>
+            <div class="font-bold">FIGEX</div>
+          </div>
+          <div class="hidden lg:block font-bold">Tableau de bord</div>
+          <div class="flex items-center gap-2">
+            <button id="toggleDark" class="btn btn-secondary" title="Basculer thème">🌓</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Content wrapper -->
+      <main class="flex-1 overflow-y-auto">
+        <div class="max-w-7xl mx-auto p-4 md:p-6 space-y-6">
+
+          <!-- DASHBOARD KPIs -->
+          <section id="kpis" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div class="kpi">
+              <div class="h-10 w-10 grid place-items-center rounded-xl bg-amber-100 text-amber-700">🟠</div>
+              <div>
+                <p class="text-slate-500 text-sm">Cartes en cours</p>
+                <p id="kpi-en-cours" class="text-2xl font-bold">0</p>
+              </div>
+            </div>
+            <div class="kpi">
+              <div class="h-10 w-10 grid place-items-center rounded-xl bg-blue-100 text-blue-700">🔵</div>
+              <div>
+                <p class="text-slate-500 text-sm">Terminées & retirées</p>
+                <p id="kpi-terminee-recue" class="text-2xl font-bold">0</p>
+              </div>
+            </div>
+            <div class="kpi">
+              <div class="h-10 w-10 grid place-items-center rounded-xl bg-green-100 text-green-700">🟢</div>
+              <div>
+                <p class="text-slate-500 text-sm">Terminées non retirées</p>
+                <p id="kpi-terminee-nonrecue" class="text-2xl font-bold">0</p>
+              </div>
+            </div>
+            <div class="kpi">
+              <div class="h-10 w-10 grid place-items-center rounded-xl bg-rose-100 text-rose-700">🔴</div>
+              <div>
+                <p class="text-slate-500 text-sm">Incomplètes mais retirées</p>
+                <p id="kpi-incomplete-retiree" class="text-2xl font-bold">0</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB: CLIENTS -->
+          <section id="tab-clients" class="space-y-6">
+            <div class="grid lg:grid-cols-[420px,1fr] gap-6">
+              <!-- Formulaire -->
+              <div class="card p-5">
+                <h2 class="text-lg font-bold mb-4">➕ Ajouter un client</h2>
+                <form id="form-client" class="grid grid-cols-1 gap-3">
+                  <div>
+                    <label class="block text-sm mb-1">ID client (unique) <span class="text-slate-400">ex: F001</span></label>
+                    <input id="customId" class="input" placeholder="F001" required pattern="[A-Za-z0-9._-]{2,20}" />
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-sm mb-1">Nom</label>
+                      <input id="nom" class="input" required />
+                    </div>
+                    <div>
+                      <label class="block text-sm mb-1">Prénom</label>
+                      <input id="prenom" class="input" required />
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-sm mb-1">Téléphone</label>
+                      <input id="tel" class="input" type="tel" required />
+                    </div>
+                    <div>
+                      <label class="block text-sm mb-1">Montant journalier (FCFA)</label>
+                      <input id="somme" class="input" type="number" min="0" step="any" required />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-sm mb-1">Date d'ouverture</label>
+                    <input id="ouverture" class="input" type="date" required />
+                  </div>
+                  <button class="btn btn-primary">Créer la fiche</button>
+                </form>
+              </div>
+
+              <!-- Liste + Fiche -->
+              <div class="space-y-6">
+                <div class="card p-4">
+                  <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-semibold">Clients actifs</h3>
+                    <div class="flex gap-2">
+                      <button id="exportExcel" class="btn btn-secondary">📊 Excel</button>
+                      <button id="saveJson" class="btn btn-secondary">📤 Sauvegarder</button>
+                      <label class="btn btn-secondary cursor-pointer">📥 Restaurer
+                        <input id="importFile" type="file" accept=".json" class="hidden" />
+                      </label>
+                    </div>
+                  </div>
+                  <div id="clients-buttons" class="grid sm:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+                </div>
+                <div id="fiche-client" class="card p-4 hidden"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB: ARCHIVES -->
+          <section id="tab-archives" class="hidden space-y-4">
+            <div class="card p-4">
+              <div class="flex items-center justify-between gap-4 mb-3">
+                <h2 class="text-lg font-bold">📁 Archives</h2>
+                <input id="search-archive" class="input max-w-xs" placeholder="Rechercher un nom..." />
+              </div>
+              <div id="archive-list" class="grid sm:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+            </div>
+          </section>
+
+          <!-- TAB: STATS -->
+          <section id="tab-stats" class="hidden space-y-4">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div class="card p-4">
+                <h3 class="font-semibold mb-3">Répartition</h3>
+                <canvas id="chartGlobal" height="220"></canvas>
+              </div>
+              <div class="card p-4">
+                <h3 class="font-semibold mb-3">Détails</h3>
+                <ul class="text-sm space-y-2">
+                  <li>En cours : <span id="stat-en-cours" class="font-bold">0</span></li>
+                  <li>Terminées et retirées : <span id="stat-terminee-recue" class="font-bold">0</span></li>
+                  <li>Terminées non retirées : <span id="stat-terminee-nonrecue" class="font-bold">0</span></li>
+                  <li>Non terminées mais retirées : <span id="stat-incomplete-retiree" class="font-bold">0</span></li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB: SETTINGS -->
+          <section id="tab-settings" class="hidden space-y-4">
+            <div class="card p-4 max-w-xl">
+              <h2 class="text-lg font-bold mb-4">🔑 Mot de passe</h2>
+              <div class="grid gap-3">
+                <input id="currentPassword" type="password" class="input" placeholder="Mot de passe actuel" autocomplete="current-password" />
+                <input id="newPassword" type="password" class="input" placeholder="Nouveau mot de passe" autocomplete="new-password" />
+                <input id="confirmPassword" type="password" class="input" placeholder="Confirmer" autocomplete="new-password" />
+                <div class="flex gap-2">
+                  <button id="btnChangePass" class="btn btn-primary">Valider</button>
+                  <span id="passwordMsg" class="text-sm"></span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </main>
+
+      <!-- Footer bar -->
+      <footer class="border-t border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 backdrop-blur">
+        <div class="max-w-7xl mx-auto px-4 py-2 text-xs text-slate-500 flex items-center justify-between">
+          <span id="clock">--:--:--</span>
+          <span>FIGEX © <span id="year"></span></span>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    // --- Storage ---
+    let fiches = JSON.parse(localStorage.getItem('figex_fiches') || '[]');
+    let archives = JSON.parse(localStorage.getItem('figex_archives') || '[]');
+
+    // --- UI helpers ---
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => document.querySelectorAll(sel);
+
+    function toast(msg){
+      const t = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = msg;
+      t.classList.remove('hidden');
+      t.style.opacity = 1;
+      setTimeout(()=>{ hideToast(); }, 2500);
+    }
+    function hideToast(){
+      const t = document.getElementById('toast');
+      t.style.opacity = 0; setTimeout(()=> t.classList.add('hidden'), 300);
+    }
+
+    function saveAll(){
+      localStorage.setItem('figex_fiches', JSON.stringify(fiches));
+      localStorage.setItem('figex_archives', JSON.stringify(archives));
+    }
+
+    function nowClock(){
+      const d = new Date();
+      const h = String(d.getHours()).padStart(2,'0');
+      const m = String(d.getMinutes()).padStart(2,'0');
+      const s = String(d.getSeconds()).padStart(2,'0');
+      return `${h}:${m}:${s}`;
+    }
+
+    // --- Auth ---
+    const loginForm = document.getElementById('login-form');
+    const loginView = document.getElementById('login');
+    const appView = document.getElementById('app');
+
+    loginForm.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const user = document.getElementById('username').value.trim();
+      const pass = document.getElementById('password').value.trim();
+      const savedPass = localStorage.getItem('figex_admin_pass') || 'admin';
+      if (user === 'admin' && pass === savedPass) {
+        loginView.classList.add('hidden');
+        appView.classList.remove('hidden');
+        toast('✅ Bienvenue sur FIGEX');
+      } else {
+        document.getElementById('login-error').classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('logout').addEventListener('click', ()=>{
+      appView.classList.add('hidden');
+      loginView.classList.remove('hidden');
+    });
+
+    // --- Theme ---
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (prefersDark) document.documentElement.classList.add('dark');
+    document.getElementById('toggleDark').addEventListener('click', ()=>{
+      document.documentElement.classList.toggle('dark');
+    });
+
+    // --- Tabs ---
+    $$('.nav').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const tab = btn.getAttribute('data-tab');
+        showTab(tab);
+      });
+    });
+    function showTab(id){
+      $('#tab-clients').classList.toggle('hidden', id!=='clients');
+      $('#tab-archives').classList.toggle('hidden', id!=='archives');
+      $('#tab-stats').classList.toggle('hidden', id!=='stats');
+      $('#tab-settings').classList.toggle('hidden', id!=='settings');
+      if (id==='stats') updateChart();
+    }
+    showTab('clients');
+
+    // --- Clock + year ---
+    function tick(){ $('#clock').textContent = nowClock(); }
+    setInterval(tick, 1000); tick();
+    $('#year').textContent = new Date().getFullYear();
+
+    // --- Form create client ---
+    const form = document.getElementById('form-client');
+    form.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const customId = document.getElementById('customId').value.trim();
+      const nom = document.getElementById('nom').value.trim();
+      const prenom = document.getElementById('prenom').value.trim();
+      const tel = document.getElementById('tel').value.trim();
+      const somme = parseFloat(document.getElementById('somme').value);
+      const ouverture = document.getElementById('ouverture').value;
+
+      // validations
+      if (!/^[A-Za-z0-9._-]{2,20}$/.test(customId)){
+        toast('❌ ID invalide (2-20 caractères A-Z 0-9 . _ -)'); return;
+      }
+      const exists = fiches.concat(archives).some(f=> f.customId?.toLowerCase() === customId.toLowerCase());
+      if (exists){ toast('❌ ID déjà utilisé'); return; }
+
+      const fiche = {
+        id: Date.now(),
+        customId, nom, prenom, tel, somme, ouverture,
+        versements: Array(31).fill(null),
+        points: Array(31).fill(false),
+        recompense: false,
+        retiree: false,
+      };
+      fiches.push(fiche); saveAll();
+      form.reset();
+      renderClients(); renderArchives(); renderStats();
+      toast('✅ Client créé');
+    });
+
+    // --- Clients list + fiche ---
+    const clientsContainer = document.getElementById('clients-buttons');
+    const ficheClient = document.getElementById('fiche-client');
+
+    function renderClients(){
+      clientsContainer.innerHTML = '';
+      fiches.sort((a,b)=> a.nom.localeCompare(b.nom)).forEach(f=>{
+        const pct = Math.round((f.points.filter(p=>p).length/31)*100);
+        const card = document.createElement('button');
+        card.className = 'card p-4 text-left hover:shadow-md transition';
+        card.innerHTML = `
+          <div class="flex items-start justify-between">
+            <div>
+              <div class="font-semibold">${f.nom} ${f.prenom}</div>
+              <div class="text-xs text-slate-500">ID : ${f.customId}</div>
+            </div>
+            <span class="badge bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-200">${pct}%</span>
+          </div>
+          <div class="mt-3 w-full bg-slate-200/70 rounded-full h-2">
+            <div class="bg-indigo-600 h-2 rounded-full" style="width:${pct}%"></div>
+          </div>`;
+        card.addEventListener('click', ()=> afficherFiche(f.id));
+        clientsContainer.appendChild(card);
+      });
+      renderStats();
+    }
+
+    function afficherFiche(id){
+      const f = fiches.find(x=>x.id===id); if(!f) return;
+      const joursPayes = f.versements.filter(v=>v!==null).length;
+      const total = f.somme * joursPayes;
+      const reste = f.somme * (31 - joursPayes);
+
+      const options = f.versements.some(v=>v!==null)
+        ? f.versements.map((v,i)=> v ? `<option value="${i}">Jour ${i+1} - ${v}</option>` : '').filter(Boolean).join('')
+        : '<option>Aucun versement</option>';
+
+      ficheClient.classList.remove('hidden');
+      ficheClient.innerHTML = `
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-lg font-bold">${f.nom} ${f.prenom} <span class="text-sm text-slate-500">(${f.customId})</span></h3>
+            <p class="text-sm text-slate-500">📞 ${f.tel} • 💰 ${f.somme.toLocaleString()} FCFA/jour • 📆 ${f.ouverture}</p>
+          </div>
+          <div class="flex gap-2">
+            <button class="btn btn-secondary" onclick="archiverFiche(${f.id})">📦 Archiver</button>
+            <button class="btn btn-danger" onclick="supprimerFiche(${f.id})">🗑️ Supprimer</button>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-4 mt-4">
+          <div class="card p-3">
+            <div class="text-sm">💳 Total versé</div>
+            <div class="text-2xl font-bold">${total.toLocaleString()} FCFA</div>
+          </div>
+          <div class="card p-3">
+            <div class="text-sm">💸 Reste à verser</div>
+            <div class="text-2xl font-bold">${reste.toLocaleString()} FCFA</div>
+          </div>
+          <div class="card p-3">
+            <div class="text-sm">Progression</div>
+            <div class="text-2xl font-bold">${Math.round((joursPayes/31)*100)}%</div>
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <div class="grid grid-cols-7 gap-1">
+            ${f.points.map((p,i)=>`<button class="btn ${p?'btn-primary':'btn-secondary'} !py-1" onclick="togglePoint(${f.id}, ${i})">${i+1}</button>`).join('')}
+          </div>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button class="btn btn-primary" onclick="marquerVersement(${f.id})">✔️ Enregistrer versement (prochain jour)</button>
+            <select id="versements-select" class="input max-w-xs" onchange="modifierVersement(${f.id}, this.value)">${options}</select>
+          </div>
+        </div>`;
+      ficheClient.scrollIntoView({behavior:'smooth'});
+    }
+
+    window.togglePoint = (id,i)=>{
+      const f = fiches.find(x=>x.id===id); if(!f) return;
+      f.points[i] = !f.points[i];
+      if(!f.points[i]) f.versements[i] = null; // cohérence
+      saveAll();
+      afficherFiche(id); renderClients();
+    }
+
+    window.marquerVersement = (id)=>{
+      const f = fiches.find(x=>x.id===id); if(!f) return;
+      const jour = f.versements.findIndex(v=>v===null);
+      if (jour===-1){ toast('✅ Tous les versements sont enregistrés'); return; }
+      const d = new Date();
+      f.versements[jour] = d.toLocaleDateString() + ' ' + d.toLocaleTimeString();
+      f.points[jour] = true; saveAll();
+      if (f.points.every(p=>p)){
+        if (confirm('Tous les versements sont enregistrés. Archiver la fiche ?'))
+          archiverFiche(id);
+      }
+      afficherFiche(id); renderClients();
+    }
+
+    window.modifierVersement = (id, indexStr)=>{
+      const i = parseInt(indexStr,10); if (Number.isNaN(i)) return;
+      const f = fiches.find(x=>x.id===id); if(!f) return;
+      if (!f.versements[i]) return;
+      const act = prompt(`Jour ${i+1}:\n1 = Modifier\n2 = Supprimer\nAnnuler = rien`);
+      if (act===null) { $('#versements-select').selectedIndex = -1; return; }
+      if (act==='1'){
+        const nv = prompt('Nouvelle date/heure', f.versements[i]);
+        if (nv && nv.trim()) f.versements[i] = nv.trim();
+      } else if (act==='2'){
+        if (confirm('Supprimer ce versement ?')){ f.versements[i] = null; f.points[i]=false; }
+      }
+      saveAll();
+      afficherFiche(id); renderClients();
+      $('#versements-select').selectedIndex = -1;
+    }
+
+    window.supprimerFiche = (id)=>{
+      if (!confirm('Supprimer ce client (archivage automatique) ?')) return;
+      const f = fiches.find(x=>x.id===id); if(!f) return;
+      archives.push(f); fiches = fiches.filter(x=>x.id!==id); saveAll();
+      ficheClient.classList.add('hidden'); ficheClient.innerHTML='';
+      renderClients(); renderArchives(); renderStats();
+      toast('✅ Client archivé');
+    }
+
+    window.archiverFiche = (id)=>{
+      const f = fiches.find(x=>x.id===id); if(!f) return;
+      archives.push(f); fiches = fiches.filter(x=>x.id!==id); saveAll();
+      ficheClient.classList.add('hidden'); ficheClient.innerHTML='';
+      renderClients(); renderArchives(); renderStats();
+      toast('📦 Archivé');
+    }
+
+    // --- Archives ---
+    const archiveList = document.getElementById('archive-list');
+    const searchArchive = document.getElementById('search-archive');
+    searchArchive.addEventListener('input', ()=> renderArchives(searchArchive.value));
+
+    function renderArchives(filter=''){
+      archiveList.innerHTML = '';
+      archives
+        .filter(f=>`${f.nom} ${f.prenom}`.toLowerCase().includes(filter.toLowerCase()) || f.customId?.toLowerCase().includes(filter.toLowerCase()))
+        .sort((a,b)=> a.nom.localeCompare(b.nom))
+        .forEach(f=>{
+          const jours = f.versements.filter(v=>v!==null).length;
+          const total = f.somme * jours;
+          const card = document.createElement('div');
+          card.className = 'card p-4';
+          card.innerHTML = `
+            <div class="flex items-start justify-between">
+              <div>
+                <div class="font-semibold">${f.nom} ${f.prenom}</div>
+                <div class="text-xs text-slate-500">ID : ${f.customId} • ${f.tel} • ${f.ouverture}</div>
+              </div>
+              <label class="text-sm flex items-center gap-2 select-none">
+                <input type="checkbox" ${f.retiree?'checked':''} onchange="toggleRetrait(${f.id})" /> Retirée
+              </label>
+            </div>
+            <div class="mt-2 text-sm">📆 Jours : ${jours}/31 • 💰 Total : ${total.toLocaleString()} FCFA</div>
+            <div class="mt-3 flex gap-2">
+              <button class="btn btn-secondary" onclick="restaurerFiche(${f.id})">♻️ Restaurer</button>
+              <select id="archive-versements-${f.id}" class="input" onchange="modifierVersementArchive(${f.id}, this.value)">
+                ${f.versements.map((v,i)=> v?`<option value="${i}">Jour ${i+1} - ${v}</option>`:'').join('') || '<option>Pas de versement</option>'}
+              </select>
+            </div>`;
+          archiveList.appendChild(card);
+        });
+      renderStats();
+    }
+
+    window.toggleRetrait = (id)=>{
+      const f = archives.find(x=>x.id===id); if(!f) return;
+      f.retiree = !f.retiree; saveAll(); renderArchives(searchArchive.value); renderStats();
+    }
+
+    window.restaurerFiche = (id)=>{
+      const f = archives.find(x=>x.id===id); if(!f) return;
+      // empêcher conflit d'ID
+      if (fiches.concat(archives.filter(x=>x.id!==id)).some(x=> x.customId?.toLowerCase()===f.customId?.toLowerCase())){
+        toast('❌ Conflit d\'ID, modifiez l\'ID dans les archives avant de restaurer'); return;
+      }
+      fiches.push(f); archives = archives.filter(x=>x.id!==id); saveAll();
+      renderClients(); renderArchives(searchArchive.value); renderStats();
+      toast('🔄 Restauré');
+    }
+
+    window.modifierVersementArchive = (id, indexStr)=>{
+      const i = parseInt(indexStr,10); if(Number.isNaN(i)) return;
+      const f = archives.find(x=>x.id===id); if(!f) return;
+      if (!f.versements[i]) return;
+      const act = prompt(`(Archive) Jour ${i+1}:\n1 = Modifier\n2 = Supprimer\nAnnuler = rien`);
+      if (act===null){ const sel = document.getElementById(`archive-versements-${f.id}`); sel && (sel.selectedIndex = -1); return; }
+      if (act==='1'){
+        const nv = prompt('Nouvelle date/heure', f.versements[i]);
+        if (nv && nv.trim()) f.versements[i] = nv.trim();
+      } else if (act==='2'){
+        if (confirm('Supprimer ce versement ?')) { f.versements[i]=null; f.points[i]=false; }
+      }
+      saveAll(); renderArchives(searchArchive.value); renderClients(); renderStats();
+      const sel = document.getElementById(`archive-versements-${f.id}`); sel && (sel.selectedIndex = -1);
+    }
+
+    // --- Stats + Chart ---
+    let chart;
+    function renderStats(){
+      const enCours = fiches.filter(f=> f.versements.filter(v=>v!==null).length < 31).length;
+      const termineesRetirees = archives.filter(f=> f.versements.filter(v=>v!==null).length===31 && f.retiree).length;
+      const termineesNonRetirees = archives.filter(f=> f.versements.filter(v=>v!==null).length===31 && !f.retiree).length;
+      const nonTermineesRetirees = archives.filter(f=> f.versements.filter(v=>v!==null).length<31 && f.retiree).length;
+      // KPIs
+      document.getElementById('kpi-en-cours').textContent = enCours;
+      document.getElementById('kpi-terminee-recue').textContent = termineesRetirees;
+      document.getElementById('kpi-terminee-nonrecue').textContent = termineesNonRetirees;
+      document.getElementById('kpi-incomplete-retiree').textContent = nonTermineesRetirees;
+      // Détails tab stats
+      document.getElementById('stat-en-cours').textContent = enCours;
+      document.getElementById('stat-terminee-recue').textContent = termineesRetirees;
+      document.getElementById('stat-terminee-nonrecue').textContent = termineesNonRetirees;
+      document.getElementById('stat-incomplete-retiree').textContent = nonTermineesRetirees;
+      // Chart data
+      const data = [enCours, termineesRetirees, termineesNonRetirees, nonTermineesRetirees];
+      if (chart){ chart.data.datasets[0].data = data; chart.update(); }
+    }
+
+    function updateChart(){
+      const ctx = document.getElementById('chartGlobal');
+      if (!chart){
+        chart = new Chart(ctx, {
+          type: 'doughnut',
+          data: {
+            labels: ['En cours', 'Terminées & retirées', 'Terminées non retirées', 'Incomplètes mais retirées'],
+            datasets: [{ data: [0,0,0,0] }]
+          },
+          options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
+        });
+      }
+      renderStats();
+    }
+
+    // --- Export / Import ---
+    document.getElementById('saveJson').addEventListener('click', ()=>{
+      const data = { fiches, archives, adminPass: localStorage.getItem('figex_admin_pass') || 'admin' };
+      const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download='figex_backup.json'; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('importFile').addEventListener('change', (e)=>{
+      const file = e.target.files[0]; if(!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev)=>{
+        try{
+          const data = JSON.parse(ev.target.result);
+          if (data.fiches && data.archives && data.adminPass){
+            fiches = data.fiches; archives = data.archives;
+            localStorage.setItem('figex_admin_pass', data.adminPass);
+            saveAll(); renderClients(); renderArchives(); renderStats();
+            toast('✅ Données restaurées');
+          } else { toast('❌ Fichier invalide'); }
+        }catch(err){ toast('❌ Erreur de lecture'); }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('exportExcel').addEventListener('click', ()=>{
+      const wb = XLSX.utils.book_new();
+      const clientsSheet = fiches.map(f=>({
+        ID: f.customId, Nom: f.nom, Prénom: f.prenom, Téléphone: f.tel,
+        'Montant par jour': f.somme, Ouverture: f.ouverture,
+        'Jours payés': f.versements.filter(v=>v!==null).length,
+        'Total versé': f.somme * f.versements.filter(v=>v!==null).length
+      }));
+      const ws1 = XLSX.utils.json_to_sheet(clientsSheet);
+      XLSX.utils.book_append_sheet(wb, ws1, 'Clients actifs');
+
+      const archivesSheet = archives.map(f=>({
+        ID: f.customId, Nom: f.nom, Prénom: f.prenom, Téléphone: f.tel,
+        'Montant par jour': f.somme, Ouverture: f.ouverture,
+        'Jours payés': f.versements.filter(v=>v!==null).length,
+        'Total versé': f.somme * f.versements.filter(v=>v!==null).length,
+        Retirée: f.retiree ? 'Oui' : 'Non'
+      }));
+      const ws2 = XLSX.utils.json_to_sheet(archivesSheet);
+      XLSX.utils.book_append_sheet(wb, ws2, 'Archives');
+
+      XLSX.writeFile(wb, 'figex_clients.xlsx');
+    });
+
+    // --- Changement de mot de passe ---
+    document.getElementById('btnChangePass').addEventListener('click', ()=>{
+      const current = document.getElementById('currentPassword').value.trim();
+      const next = document.getElementById('newPassword').value.trim();
+      const confirmP = document.getElementById('confirmPassword').value.trim();
+      const savedPass = localStorage.getItem('figex_admin_pass') || 'admin';
+      const label = document.getElementById('passwordMsg');
+      label.className = 'text-sm';
+      if (current !== savedPass){ label.textContent = '❌ Mot de passe actuel incorrect.'; label.classList.add('text-rose-500'); return; }
+      if (next.length < 4){ label.textContent = '❌ Au moins 4 caractères.'; label.classList.add('text-rose-500'); return; }
+      if (next !== confirmP){ label.textContent = '❌ Les mots de passe ne correspondent pas.'; label.classList.add('text-rose-500'); return; }
+      localStorage.setItem('figex_admin_pass', next);
+      label.textContent = '✅ Mot de passe changé.'; label.classList.remove('text-rose-500'); label.classList.add('text-emerald-500');
+      document.getElementById('currentPassword').value = '';
+      document.getElementById('newPassword').value = '';
+      document.getElementById('confirmPassword').value = '';
+    });
+
+    // --- Init ---
+    renderClients(); renderArchives(); renderStats();
+  </script>
+</body>
+</html>
